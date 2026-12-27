@@ -2,7 +2,7 @@
 import logoUrl from '../utools/logo.png'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import AppIcon from './components/AppIcon.vue'
-import { ACTIVITIES, MAX_YEAR, MIN_YEAR, WEEKDAYS, auspiciousDays, calendarDayInfo, dateKey, getDay, localDate, matchesActivity, monthDays, moveMonth, parseDate } from './lib/calendar'
+import { ACTIVITIES, MAX_YEAR, MIN_YEAR, WEEKDAYS, auspiciousDays, calendarDayInfo, dateKey, daySummary, getDay, localDate, matchesActivity, monthDays, moveMonth, parseDate } from './lib/calendar'
 
 const today = ref(dateKey(new Date()))
 const selected = ref(parseDate(today.value) ?? localDate(2026, 1, 1))
@@ -21,16 +21,69 @@ const days = computed(() => {
 const current = computed(() => getDay(selected.value))
 const lunar = computed(() => current.value.lunar)
 const inMonth = computed(() => days.value.filter(day => day.date.getMonth() === selected.value.getMonth()))
+const picking = computed(() => view.value === 'auspicious')
 const dayCells = computed(() => {
   const month = selected.value.getMonth()
-  const picking = view.value === 'auspicious'
   return days.value.map(day => {
     const outside = day.date.getMonth() !== month
-    const isMatch = picking && !outside && matchesActivity(day, activity.value)
+    const isMatch = picking.value && !outside && matchesActivity(day, activity.value)
     return { day, outside, isMatch }
   })
 })
 const matching = computed(() => dayCells.value.filter(cell => cell.isMatch))
+const currentMatches = computed(() => matchesActivity(current.value, activity.value))
+const selectionLabel = computed(() => [
+  current.value.key === today.value ? '今日' : '所选日期',
+  picking.value ? (currentMatches.value ? '匹配' : '不匹配') : '',
+].filter(Boolean).join(' · '))
+const detailDialog = ref<HTMLDialogElement>()
+const detailOpen = ref(false)
+const listDialog = ref<HTMLDialogElement>()
+const copyStatus = ref('')
+const lists = ref<Record<string, string[]>>({})
+const listName = computed(() => picking.value ? activity.value || '黄道吉日' : '月历')
+const shortlist = computed(() => lists.value[listName.value] ?? [])
+const candidates = computed(() => shortlist.value.map(key => getDay(parseDate(key)!)))
+const pinned = computed(() => shortlist.value.includes(current.value.key))
+const canAdd = computed(() => shortlist.value.length < 3 && (!picking.value || currentMatches.value))
+
+function toggleDate(key: string) {
+  copyStatus.value = ''
+  const items = shortlist.value
+  if (items.includes(key)) lists.value[listName.value] = items.filter(date => date !== key)
+  else if (key === current.value.key && canAdd.value) lists.value[listName.value] = [...items, key].sort()
+}
+
+async function copyDates() {
+  const text = candidates.value.map(daySummary).join('\n')
+  if (!text) return
+  try {
+    if (window.utools?.copyText) {
+      if (!window.utools.copyText(text)) throw new Error()
+    } else await navigator.clipboard.writeText(text)
+    copyStatus.value = '已复制日期摘要'
+  } catch { copyStatus.value = '复制失败，可选中上方文字手动复制' }
+}
+
+function moveCandidate(delta: -1 | 1) {
+  const matches = matching.value.map(cell => cell.day)
+  if (delta < 0) matches.reverse()
+  const next = matches.find(day => (day.day - current.value.day) * delta > 0) ?? matches[0]
+  if (next) select(next.date)
+}
+
+async function openDetails() {
+  detailOpen.value = true
+  await nextTick()
+  detailDialog.value?.showModal()
+}
+
+async function closeDetails() {
+  detailOpen.value = false
+  await nextTick()
+  grid.value?.querySelector<HTMLButtonElement>('.selected')?.focus()
+}
+
 const monthTerms = computed(() => inMonth.value.filter(day => day.term))
 const nextTerm = computed(() => lunar.value.getNextJieQi(true))
 const nextTermInfo = computed(() => {
@@ -48,7 +101,6 @@ const nextTermInfo = computed(() => {
     label: crossYear ? `${year} 年 ${month} 月 ${day} 日` : `${month} 月 ${day} 日`,
   }
 })
-const weekday = computed(() => `星期${WEEKDAYS[(selected.value.getDay() + 6) % 7]}`)
 const minMonth = computed(() => selected.value.getFullYear() === MIN_YEAR && selected.value.getMonth() === 0)
 const maxMonth = computed(() => selected.value.getFullYear() === MAX_YEAR && selected.value.getMonth() === 11)
 
@@ -144,6 +196,8 @@ onMounted(() => {
   window.utools?.onPluginEnter(({ code }) => {
     if (!active) return
     syncTheme()
+    if (detailDialog.value?.open) detailDialog.value.close()
+    if (listDialog.value?.open) listDialog.value.close()
     goToday()
     view.value = code === 'auspicious' ? 'auspicious' : 'calendar'
     window.utools?.setSubInput(({ text }) => { if (active) jump(text) }, '输入日期跳转，如 2026-10-23', false)
@@ -199,24 +253,32 @@ onUnmounted(() => {
             <button v-for="item in ACTIVITIES" :key="item.value" :class="{ active: activity === item.value }" :aria-pressed="activity === item.value" @click="activity = item.value">{{ item.label }}</button>
           </div>
 
+          <button class="compact-summary" aria-haspopup="dialog" @click="openDetails">
+            <span aria-live="polite">
+              <b>{{ current.key }} · {{ current.weekday }}</b> {{ selectionLabel }}
+              <span>{{ [current.lunarDate, ...current.events].join(' · ') }}</span>
+            </span>
+            <strong>详情 <AppIcon name="chevron-right" /></strong>
+          </button>
+
           <div class="weekdays" aria-hidden="true"><span v-for="(day, index) in WEEKDAYS" :key="day" :class="{ weekend: index > 4 }">{{ day }}</span></div>
           <div ref="grid" class="calendar-grid" :class="{ 'picking-days': view === 'auspicious' }" @keydown="onGridKey">
             <button
               v-for="{ day, outside, isMatch } in dayCells"
               :key="day.key"
               class="day-cell"
-              :class="{ outside, selected: day.key === current.key, 'is-today': day.key === today, weekend: day.date.getDay() === 0 || day.date.getDay() === 6, 'has-festival': !!day.term || day.festivals.length > 0, suitable: isMatch }"
+              :class="{ outside, selected: day.key === current.key, 'is-today': day.key === today, weekend: day.date.getDay() === 0 || day.date.getDay() === 6, 'has-festival': !!day.events.length, suitable: isMatch, pinned: shortlist.includes(day.key) }"
               :disabled="!day.available"
               :aria-pressed="day.key === current.key"
               :aria-current="day.key === today ? 'date' : undefined"
-              :aria-label="`${day.key}，农历${day.lunarDate}${day.term ? '，' + day.term : ''}${day.festivals.length ? '，' + day.festivals.join('、') : ''}${isMatch ? '，' + (activity ? '宜' + activity : '黄道吉日') : ''}`"
+              :aria-label="`${daySummary(day)}${isMatch ? '，' + (activity ? '宜' + activity : '黄道吉日') : ''}${shortlist.includes(day.key) ? '，已加入对比' : ''}`"
               :tabindex="day.key === current.key ? 0 : -1"
-              :title="[day.key, day.lunarDate, day.term, ...day.festivals].filter(Boolean).join(' · ')"
+              :title="daySummary(day)"
               @click="select(day.date)"
             >
               <span class="day-number">{{ day.day }}</span>
               <span v-if="day.key === today" class="today-mark">今</span>
-              <span class="lunar-label">{{ day.label }}</span>
+              <span class="lunar-label"><span>{{ day.label }}</span><b v-if="day.events.length > 1">+{{ day.events.length - 1 }}</b></span>
               <span v-if="isMatch" class="good-mark">宜</span>
             </button>
           </div>
@@ -226,35 +288,69 @@ onUnmounted(() => {
             <span class="calendar-caption">阳历 · 农历 · 节气</span>
           </div>
           <div v-else class="matching-summary" aria-live="polite">
-            <AppIcon name="sparkle" /><span>本月 <strong>{{ matching.length }}</strong> 天{{ activity ? '宜' + activity : '为黄道吉日' }}</span><span>{{ matching.length ? '「宜」标记可点选查看' : '可切换上下月查看' }}</span>
+            <AppIcon name="sparkle" /><span>本月 <strong>{{ matching.length }}</strong> 天{{ activity ? '宜' + activity : '为黄道吉日' }}</span>
+            <button :disabled="!matching.length" aria-label="上一个匹配日" @click="moveCandidate(-1)"><AppIcon name="chevron-left" />上个匹配</button>
+            <button :disabled="!matching.length" aria-label="下一个匹配日" @click="moveCandidate(1)">下个匹配<AppIcon name="chevron-right" /></button>
           </div>
 
           <div class="calendar-note">
-            <span>{{ view === 'calendar' ? '慢慢翻日历，好好过生活。' : (activity ? '按当日「宜」筛选，并排除同项「忌」。' : '按十二值神的黄道日筛选。') }}</span>
+            <button class="pin-date" :aria-pressed="pinned" :disabled="!pinned && !canAdd" @click="toggleDate(current.key)">
+              {{ pinned ? '移出对比' : picking && !currentMatches ? '所选日不匹配' : !canAdd ? '已选满 3 天' : '加入对比' }}
+            </button>
+            <button class="compare-dates" aria-haspopup="dialog" :disabled="!shortlist.length" @click="copyStatus = ''; listDialog?.showModal()">对比与复制 {{ shortlist.length }}/3</button>
             <label class="date-jump"><AppIcon name="calendar" /><span>跳转日期</span><input aria-label="跳转日期" type="date" :min="`${MIN_YEAR}-01-01`" :max="`${MAX_YEAR}-12-31`" :value="current.key" @change="onDateJump" /></label>
           </div>
         </section>
 
-        <aside class="detail-panel" aria-label="所选日期详情">
-          <section class="date-card">
-            <div class="date-card-top"><span>{{ selected.getFullYear() }} 年 {{ selected.getMonth() + 1 }} 月</span><span class="date-tag">{{ current.key === today ? '今日' : '所选日期' }}</span></div>
-            <div class="hero-date">{{ String(current.day).padStart(2, '0') }}</div>
-            <div class="hero-lunar">{{ current.lunarDate }}<span>{{ weekday }}</span></div>
-            <div class="ganzhi">{{ lunar.getYearInGanZhi() }}{{ lunar.getYearShengXiao() }}年 · {{ lunar.getMonthInGanZhi() }}月 · {{ lunar.getDayInGanZhi() }}日</div>
-            <div class="date-card-bottom"><span>{{ current.term || current.festivals[0] || '岁时有序，日子常新' }}</span><AppIcon name="leaf" /></div>
-          </section>
+        <dialog ref="detailDialog" class="day-dialog" aria-label="所选日期详情" @close="closeDetails">
+          <div class="dialog-heading"><strong>{{ current.key }}</strong><button @click="detailDialog?.close()">收起详情</button></div>
+        </dialog>
+        <Teleport :to="detailDialog || 'body'" :disabled="!detailOpen">
+          <aside class="detail-panel" aria-label="所选日期详情">
+            <section class="date-card">
+              <div class="date-card-top"><span>{{ selected.getFullYear() }} 年 {{ selected.getMonth() + 1 }} 月</span><span class="date-tag">{{ selectionLabel }}</span></div>
+              <div class="hero-date">{{ String(current.day).padStart(2, '0') }}</div>
+              <div class="hero-lunar">{{ current.lunarDate }}<span>{{ current.weekday }}</span></div>
+              <div class="ganzhi">{{ lunar.getYearInGanZhi() }}{{ lunar.getYearShengXiao() }}年 · {{ lunar.getMonthInGanZhi() }}月 · {{ lunar.getDayInGanZhi() }}日</div>
+              <div class="date-card-bottom">
+                <span v-if="current.events.length">
+                  <span v-if="current.term">节气 · {{ current.term }}</span>
+                  <span v-if="current.festivals.length">节日 · {{ current.festivals.join('、') }}</span>
+                </span>
+                <span v-else>岁时有序，日子常新</span>
+                <AppIcon name="leaf" />
+              </div>
+            </section>
 
-          <section class="almanac">
-            <div class="almanac-heading"><h2>当日黄历</h2><span :class="{ lucky: current.auspicious }">{{ lunar.getDayTianShen() }} · {{ lunar.getDayTianShenType() }}日</span></div>
-            <div class="fortune-row favorable"><span class="fortune-label">宜</span><p><span v-for="item in (showAll ? current.yi : current.yi.slice(0, 6))" :key="item">{{ item }}</span><span v-if="!current.yi.length">暂无记载</span><button v-if="!showAll && current.yi.length > 6" aria-label="展开全部宜忌" @click="showAll = true">+{{ current.yi.length - 6 }} 项</button></p></div>
-            <div class="fortune-row avoid"><span class="fortune-label">忌</span><p><span v-for="item in (showAll ? current.ji : current.ji.slice(0, 6))" :key="item">{{ item }}</span><span v-if="!current.ji.length">暂无记载</span><button v-if="!showAll && current.ji.length > 6" aria-label="展开全部宜忌" @click="showAll = true">+{{ current.ji.length - 6 }} 项</button></p></div>
-            <button v-if="showAll" class="collapse-fortune" @click="showAll = false">收起宜忌</button>
-            <dl class="almanac-facts"><div><dt>冲煞</dt><dd>冲{{ lunar.getChongDesc() }} · 煞{{ lunar.getSha() }}</dd></div><div><dt>财神</dt><dd>{{ lunar.getDayPositionCaiDesc() }}</dd></div><div><dt>值日</dt><dd>{{ lunar.getZhiXing() }}日</dd></div></dl>
-          </section>
-          <button type="button" class="next-term" :disabled="!nextTermInfo.available" :title="nextTermInfo.available ? `跳转到${nextTermInfo.name}` : undefined" @click="select(nextTermInfo.date)"><AppIcon name="leaf" /><span>下个节气 <strong>{{ nextTermInfo.name }}</strong></span><span>{{ nextTermInfo.label }}</span></button>
-        </aside>
+            <section class="almanac">
+              <div class="almanac-heading"><h2>当日黄历</h2><span :class="{ lucky: current.auspicious }">{{ lunar.getDayTianShen() }} · {{ lunar.getDayTianShenType() }}日</span></div>
+              <div class="fortune-row favorable"><span class="fortune-label">宜</span><p><span v-for="item in (showAll ? current.yi : current.yi.slice(0, 6))" :key="item">{{ item }}</span><span v-if="!current.yi.length">暂无记载</span><button v-if="!showAll && current.yi.length > 6" aria-label="展开全部宜忌" @click="showAll = true">+{{ current.yi.length - 6 }} 项</button></p></div>
+              <div class="fortune-row avoid"><span class="fortune-label">忌</span><p><span v-for="item in (showAll ? current.ji : current.ji.slice(0, 6))" :key="item">{{ item }}</span><span v-if="!current.ji.length">暂无记载</span><button v-if="!showAll && current.ji.length > 6" aria-label="展开全部宜忌" @click="showAll = true">+{{ current.ji.length - 6 }} 项</button></p></div>
+              <button v-if="showAll" class="collapse-fortune" @click="showAll = false">收起宜忌</button>
+              <dl class="almanac-facts"><div><dt>冲煞</dt><dd>冲{{ lunar.getChongDesc() }} · 煞{{ lunar.getSha() }}</dd></div><div><dt>财神</dt><dd>{{ lunar.getDayPositionCaiDesc() }}</dd></div><div><dt>值日</dt><dd>{{ lunar.getZhiXing() }}日</dd></div></dl>
+            </section>
+            <button type="button" class="next-term" :disabled="!nextTermInfo.available" :title="nextTermInfo.available ? `跳转到${nextTermInfo.name}` : undefined" @click="select(nextTermInfo.date)"><AppIcon name="leaf" /><span>下个节气 <strong>{{ nextTermInfo.name }}</strong></span><span>{{ nextTermInfo.label }}</span></button>
+          </aside>
+        </Teleport>
+        <dialog ref="listDialog" class="date-list" aria-labelledby="list-title">
+          <div class="dialog-heading">
+            <h2 id="list-title">{{ listName }} · 日期对比</h2>
+            <button @click="listDialog?.close()">关闭</button>
+          </div>
+          <p>可跨月选 3 天，每种事项独立保存到本次会话。</p>
+          <p v-if="picking">{{ activity ? '当日宜' + activity + '，且忌中不含此项' : '按十二值神的黄道日筛选' }}。民俗仅供参考。</p>
+          <div v-for="day in candidates" :key="day.key" class="summary-row">
+            <span><b>{{ day.key }} · {{ day.weekday }}</b>{{ ['农历' + day.lunarDate, ...day.events].join(' · ') }}</span>
+            <button :aria-label="`移除 ${day.key}`" @click="toggleDate(day.key)">移除</button>
+          </div>
+          <p v-if="!shortlist.length">选择日期后点击「加入对比」</p>
+          <div class="copy-row">
+            <span role="status">{{ copyStatus }}</span>
+            <button :disabled="!shortlist.length" @click="copyDates">复制日期摘要</button>
+          </div>
+        </dialog>
       </div>
     </main>
-    <footer class="app-footer"><span><i></i>离线可用 · 时光常伴</span><span title="宜忌来源：6tail/lunar-typescript 1.8.6 内置数据表，按月干支、日干支查询">历法与宜忌：lunar · 民俗仅供参考</span></footer>
+    <footer class="app-footer"><span><i></i>离线可用 · 时光常伴</span><span title="宜忌来源：6tail/lunar-typescript 1.8.6 内置数据表，按月干支、日干支查询">民俗宜忌仅供参考 · 放假调休以官方通知为准</span></footer>
   </div>
 </template>

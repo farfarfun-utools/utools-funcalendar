@@ -173,3 +173,62 @@ describe('日历交互', () => {
     expect(wrapper.get('.next-term').attributes('disabled')).toBeDefined()
   })
 })
+
+describe('节日与日期对比', () => {
+  it('中秋节与国庆节同日时摘要、详情、键盘提示与查询结果一致', async () => {
+    await wrapper.get('[aria-label="跳转日期"]').setValue('2020-10-01')
+    const info = tools.get('get_calendar_day')!({ date: '2020-10-01' }) as { festivals: string[] }
+    expect(info.festivals).toEqual(['中秋节', '国庆节'])
+    expect(wrapper.get('.day-cell.selected .lunar-label').text()).toBe('中秋节+1')
+    for (const name of info.festivals) {
+      expect(wrapper.get('.day-cell.selected').attributes('aria-label')).toContain(name)
+      expect(wrapper.get('.date-card-bottom').text()).toContain(name)
+      expect(wrapper.get('.compact-summary').text()).toContain(name)
+    }
+  })
+
+  it('上一个和下一个只在本月匹配项中循环，翻月保留筛选和对比清单', async () => {
+    enter({ code: 'auspicious' })
+    await nextTick()
+    await wrapper.findAll('.activity-picker button')[1].trigger('click')
+    const matches = (tools.get('find_auspicious_days')!({ month: '2026-10', activity: '嫁娶' }) as { days: { date: string }[] }).days
+    expect(matches).toHaveLength(11)
+    await wrapper.get('[aria-label="跳转日期"]').setValue('2026-10-31')
+    expect(wrapper.get('.pin-date').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.compact-summary').text()).toContain('不匹配')
+    await wrapper.get('[aria-label="下一个匹配日"]').trigger('click')
+    expect(wrapper.get('.compact-summary').text()).toContain(matches[0].date)
+    await wrapper.get('.pin-date').trigger('click')
+    await wrapper.get('[aria-label="上一个匹配日"]').trigger('click')
+    expect(wrapper.get('.compact-summary').text()).toContain(matches.at(-1)!.date)
+    await wrapper.get('[aria-label="下个月"]').trigger('click')
+    expect(wrapper.get('.activity-picker .active').text()).toBe('嫁娶')
+    expect(wrapper.get('.compare-dates').text()).toContain('1/3')
+    await wrapper.findAll('.activity-picker button')[2].trigger('click')
+    expect(wrapper.get('.compare-dates').text()).toContain('0/3')
+    expect(wrapper.get('.compare-dates').attributes('disabled')).toBeDefined()
+  })
+
+  it('跨月清单限三个日期，摘要按日期排序，复制失败保留清单供手动复制', async () => {
+    const copy = vi.fn().mockReturnValueOnce(false).mockReturnValue(true)
+    window.utools!.copyText = copy
+    for (const date of ['2026-10-23', '2020-10-01', '2024-02-29']) {
+      await wrapper.get('[aria-label="跳转日期"]').setValue(date)
+      await wrapper.get('.pin-date').trigger('click')
+    }
+    await wrapper.get('[aria-label="跳转日期"]').setValue('2024-03-01')
+    expect(wrapper.get('.pin-date').attributes('disabled')).toBeDefined()
+    await wrapper.get('.copy-row button').trigger('click')
+    expect(wrapper.get('.copy-row').text()).toContain('复制失败')
+    expect(wrapper.findAll('.summary-row')).toHaveLength(3)
+    await wrapper.get('.copy-row button').trigger('click')
+    expect(wrapper.get('.copy-row').text()).toContain('已复制')
+    const lines = copy.mock.calls[1][0].split('\n')
+    expect(lines[0]).toBe('2020-10-01 · 星期四 · 农历八月十五 · 中秋节 · 国庆节')
+    expect(lines[1]).toContain('2024-02-29 · 星期四')
+    expect(lines[2]).toContain('霜降')
+    await wrapper.get('[aria-label="移除 2020-10-01"]').trigger('click')
+    expect(wrapper.findAll('.summary-row')).toHaveLength(2)
+    expect(wrapper.get('.pin-date').attributes('disabled')).toBeUndefined()
+  })
+})

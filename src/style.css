@@ -10,15 +10,15 @@
   --bg: #f6f7f3;
   --surface: #fffefa;
   --text: #293c34;
-  --muted: #717970;
-  --faint: #92988e;
+  --muted: #58675b;
+  --faint: #697467;
   --border: #e5e8df;
   --green: #365e4c;
   --green-soft: #eaf0e7;
   --hero: #355747;
   --hero-text: #fffdf3;
   --hero-muted: #d2decb;
-  --red: #a7614c;
+  --red: #944f3d;
   --red-soft: #f8eee8;
   --shadow: 0 6px 28px #263c2d05;
 }
@@ -235,12 +235,10 @@ main { padding-top: 24px; }
 .activity-picker button.active { color: var(--green); border-color: var(--green); background: var(--green-soft); font-weight: 550; }
 .picking-days .day-cell { height: 52px; }
 .day-cell.suitable:not(.selected) { background: var(--green-soft); }
-.day-cell.suitable .lunar-label { padding-inline: 11px; }
 .good-mark { position: absolute; bottom: 4px; right: 5px; font-size: 8.5px; line-height: 1; font-weight: 600; color: var(--green); }
 .selected .good-mark { color: var(--surface); opacity: .92; }
 .matching-summary { display: flex; align-items: center; gap: 7px; padding: 12px 0 0; margin-top: 14px; border-top: 1px solid var(--border); font-size: 11px; color: var(--green); }
 .matching-summary svg { width: 15px; height: 15px; }
-.matching-summary > span:last-child { margin-left: auto; font-size: 9px; color: var(--muted); }
 .search-error { color: var(--red); background: var(--red-soft); border-radius: 8px; padding: 10px 14px; font-size: 12px; margin-bottom: 16px; }
 @media (min-width: 1000px) {
   .app-shell { padding: 0 40px; }
@@ -252,7 +250,7 @@ main { padding-top: 24px; }
   .hero-date { font-size: 110px; }
   .almanac { padding: 18px; }
 }
-@media (max-width: 850px) {
+@media (max-width: 850px), (max-height: 660px) {
   .app-shell { padding: 0 20px; }
   .app-header { height: 70px; }
   main { padding-top: 16px; }
@@ -317,4 +315,84 @@ main { padding-top: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+.date-card-bottom span span { display: block; }
+.lunar-label { display: flex; }
+.lunar-label span { overflow: hidden; text-overflow: ellipsis; }
+.lunar-label b { font-size: 9px; margin-left: 1px; flex-shrink: 0; }
+.day-cell.pinned { border-style: dashed; border-color: var(--green); }
+.day-cell.pinned.selected { border-color: var(--surface); }
+.day-cell .good-mark { top: 4px; left: 3px; right: auto; bottom: auto; }
+.matching-summary { margin-top: 7px; padding-top: 5px; gap: 4px; }
+.matching-summary button { display: inline-flex; align-items: center; gap: 2px; }
+.matching-summary span { margin-right: auto; }
+.matching-summary button, .calendar-note button, dialog button {
+  color: var(--green); font-size: 11px; min-height: 27px; border-radius: 7px;
+  padding: 3px 8px; white-space: nowrap; border: 1px solid var(--border); background: var(--surface);
+}
+.calendar-note button { font-size: 11px; }
+.calendar-note .pin-date, dialog .copy-row button { color: var(--surface); background: var(--green); }
+.calendar-note .pin-date[aria-pressed=true] { color: var(--green); background: var(--green-soft); }
+.calendar-note { justify-content: flex-start; gap: 6px; }
+.date-jump { margin-left: auto; }
+.calendar-note button:disabled { opacity: 1; background: transparent; color: var(--muted); }
+.matching-summary button:not(:disabled):hover, .calendar-note button:not(:disabled):hover, dialog button:not(:disabled):hover { border-color: var(--green); filter: brightness(.95); }
+.compact-summary { display: none; }
+dialog { width: min(460px, calc(100% - 24px)); max-height: 92vh; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: var(--surface); padding: 16px; font-size: 13px; }
+dialog::backdrop { background: rgb(15 32 23 / 46%); }
+.dialog-heading, .summary-row, .copy-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.dialog-heading { margin-bottom: 10px; }
+.dialog-heading h2 { font-size: 16px; }
+.summary-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.summary-row span { user-select: text; }
+.summary-row b { display: block; margin-bottom: 3px; }
+.date-list p, .copy-row { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.copy-row { margin-top: 14px; }
+.copy-row button { min-height: 32px; font-size: 12px; }
+@media (max-width: 680px) {
+  .workspace > .detail-panel { display: none; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .app-header { height: 57px; }
+  main { padding-top: 7px; }
+  .eyebrow { display: none; }
+  .month-selects { margin-top: 0; gap: 1px; }
+  .month-selects select { font-size: 20px; }
+  .month-actions { padding: 0; gap: 0; }
+  .month-toolbar { margin-bottom: 7px; gap: 3px; }
+  .activity-picker { display: grid; grid-template-columns: auto auto auto auto auto auto; gap: 3px; margin: 3px 0 7px; }
+  .activity-picker button { padding: 3px 1px; }
+  .compact-summary {
+    display: flex; align-items: center; text-align: left; justify-content: space-between; gap: 4px;
+    width: 100%; padding: 6px 10px; border-radius: 10px; margin-bottom: 8px;
+    background: var(--green-soft); color: var(--green); font-size: 11px; line-height: 1.6;
+  }
+  .compact-summary > span > span { display: block; }
+  .compact-summary b { font-size: 13px; font-weight: 600; margin-right: 5px; }
+  .compact-summary strong { display: flex; align-items: center; flex-shrink: 0; }
+  .compact-summary svg { width: 14px; }
+  .day-cell, .picking-days .day-cell { height: 44px; padding: 2px 0; }
+  .calendar-grid { gap: 3px; }
+  .day-cell .good-mark { top: 2px; left: 1px; }
+  .day-dialog .date-card { padding: 12px 16px; }
+  .day-dialog .hero-date { font-size: 54px; }
+  .day-dialog .hero-lunar { font-size: 18px; }
+  .day-dialog .almanac { padding: 12px; }
+  .day-dialog .detail-panel { gap: 9px; }
+  .today-mark { top: 2px; right: 1px; }
+  .day-number { font-size: 16px; }
+  .app-footer { flex-direction: row; flex-wrap: wrap; letter-spacing: 0; padding-top: 6px; gap: 4px; }
+  .app-footer span:first-child { display: none; }
+  .app-footer span:last-child { margin: auto; }
+}
+@media (max-width: 374px) {
+  .app-shell { padding: 0 9px; }
+  .lunar-label:has(b) { font-size: 9px; }
+  .lunar-label b { font-size: 8px; margin-left: 0; }
+  .brand p { display: none; }
+  .brand-icon { width: 28px; height: 28px; }
+  .month-selects select { font-size: 18px; }
+  .icon-button { width: 26px; padding: 2px; }
+  .today-button { padding-inline: 7px; }
+  .calendar-note button, .matching-summary button { padding-inline: 5px; }
 }

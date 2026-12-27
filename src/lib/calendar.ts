@@ -44,11 +44,13 @@ export function getDay(date: Date) {
   const solar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate())
   const lunar = solar.getLunar()
   const term = lunar.getJieQi()
-  const festivals = [...lunar.getFestivals(), ...solar.getFestivals()]
+  const festivals = [...new Set([...lunar.getFestivals(), ...solar.getFestivals()])].filter(name => name && name !== term)
+  const events = term ? [term, ...festivals] : festivals
   const lunarDay = lunar.getDay() === 1 ? `${lunar.getMonthInChinese()}月` : lunar.getDayInChinese()
   return {
-    date, key: dateKey(date), day: date.getDate(), lunar, term, festivals,
-    label: term || festivals[0] || lunarDay,
+    date, key: dateKey(date), day: date.getDate(), lunar, term, festivals, events,
+    weekday: `星期${WEEKDAYS[(date.getDay() + 6) % 7]}`,
+    label: events[0] || lunarDay,
     lunarDate: `${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}`,
     yi: lunar.getDayYi(), ji: lunar.getDayJi(),
     auspicious: lunar.getDayTianShenType() === '黄道',
@@ -57,6 +59,10 @@ export function getDay(date: Date) {
 }
 
 export type CalendarDay = ReturnType<typeof getDay>
+
+export function daySummary(day: CalendarDay): string {
+  return [day.key, day.weekday, `农历${day.lunarDate}`, ...day.events].join(' · ')
+}
 
 export function monthDays(date: Date): CalendarDay[] {
   const year = date.getFullYear(), month = date.getMonth() + 1
@@ -74,7 +80,7 @@ export function calendarDayInfo(input: unknown) {
   const day = getDay(date)
   return {
     date: day.key,
-    weekday: `星期${WEEKDAYS[(date.getDay() + 6) % 7]}`,
+    weekday: day.weekday,
     lunarDate: day.lunarDate,
     term: day.term,
     festivals: day.festivals,
